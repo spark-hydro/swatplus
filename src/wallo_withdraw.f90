@@ -29,7 +29,12 @@
       if (wallo_comp == "y") then
         wdraw_max = pou(ipou)%pod(ipod)%duty - poud_met(ipou)%pod(ipod)%deliv
       else
-        wdraw_max = pou(ipou)%pod(ipod)%duty
+        !! mf6swatp: without compensation ipod is the POD number and ipou counts the places of use of this POD, so the duty has to be looked up with the
+        !! POU number and the POD's number inside that POU (62.0.1 reads pou(ipou)%pod(ipod): out of range for every POD but the first, which then withdraws
+        !! next to nothing)
+        pou_num = pod(ipod)%pou(ipou)%num
+        pod_num = pod(ipod)%pou(ipou)%pod_num
+        wdraw_max = pou(pou_num)%pod(pod_num)%duty
       end if
       
       !! zero out the withdrawal for the POD
