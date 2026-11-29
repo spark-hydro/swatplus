@@ -104,9 +104,9 @@
       hdsep1%flo_tile = ob(icmd)%hdsep_in%flo_tile
       !rtb hydrograph separation
       
-      !! adjust precip and temperature for elevation using lapse rates
+      !! the elevation lapse of every object is set at start-up (swat_control); calling cli_lapse here, for every
+      !! channel every day, only recomputed the same values for all objects and made runs with lapse = 1 very slow
       w = wst(iwst)%weat
-      if (bsn_cc%lapse == 1) call cli_lapse
       wst(iwst)%weat = w
       ht1%temp = 5.0 + 0.75 * wst(iwst)%weat%tave
       wtemp = 5.0 + 0.75 * wst(iwst)%weat%tave

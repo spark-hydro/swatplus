@@ -16,6 +16,7 @@
       use maximum_data_module
       use calibration_data_module
       use hru_module
+      use basin_module, only : bsn_cc
 
       implicit none
 
@@ -129,6 +130,8 @@
       !! parameters) takes effect at pool initialisation. With the reverse
       !! order the pools are already sized and init_* calibration has no impact.
       call proc_cal
+      !! once more: calibration can change the lapse rates plaps and tlaps
+      if (bsn_cc%lapse == 1) call cli_lapse
 
       !! initialize carbon and nutrient contents for each hru
       do ihru = 1, sp_ob%hru

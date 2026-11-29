@@ -45,9 +45,9 @@
         iob = res_ob(jres)%ob
         iwst = ob(iob)%wst
       
-        !! adjust precip and temperature for elevation using lapse rates
+        !! the elevation lapse of every object is set at start-up (swat_control); calling cli_lapse here, for every
+        !! reservoir every day, only recomputed the same values for all objects and made runs with lapse = 1 very slow
         w = wst(iwst)%weat
-        if (bsn_cc%lapse == 1) call cli_lapse
         wst(iwst)%weat = w
       
         !! set water body pointer to res
