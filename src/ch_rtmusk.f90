@@ -21,7 +21,7 @@
       use reservoir_data_module
       use water_body_module
       use conditional_module
-      use mf6swatp_module, only : mf6swatp_transloss_off   !! MF6SWATp: MF6 may take over the channel-aquifer loss
+      use mf6swatp_module, only : mf6swatp_transloss_off, mf6swatp_take_leak   !! MF6SWATp: MF6 may take over the channel-aquifer loss
       
       implicit none
       
@@ -123,6 +123,9 @@
           rto = Min(1., rto)
           tot_stor(jrch) = tot_stor(jrch) + rto * ht1
         end if    ! ht1%flo > 1.e-6
+        
+        !! MF6SWATp: MF6's leakage comes out of the water in the channel including today's inflow (no-op unless the API turned it on)
+        call mf6swatp_take_leak (jrch, sd_ch(jrch)%msk%nsteps - ii + 1)
         
         !! interpolate rating curve using inflow rates
         icha = jrch

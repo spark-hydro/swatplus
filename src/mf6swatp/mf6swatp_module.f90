@@ -44,8 +44,14 @@
       !! aquifer (Darcy's law with the day's flow depth), this loss must not run as well, or the channel loses the water twice. The
       !! API sets this switch (CONTROL/TRANSLOSS_OFF); it is false in every ordinary run.
       logical :: mf6swatp_transloss_off = .false.
+      !! Leakage in the routing (API switch CONTROL/LEAK_IN_ROUTING, false in every ordinary run). By default a removal is
+      !! taken from the water the channel holds at the START of the day; with a daily step most channels hold none, so the
+      !! removal is lost. With the switch on, a removal is held back in mf6swatp_leak_pending and taken in ch_rtmusk after
+      !! the day's inflow has been added to the channel, so it comes out of the water that passes through.
+      logical :: mf6swatp_leak_in_routing = .false.
+      real(8), allocatable :: mf6swatp_leak_pending(:)             !! m3 still to be removed from the channel today
       real(8), allocatable, target :: mf6swatp_gw_to_channel(:)   !! m3 requested, positive = into the channel
-      real(8), allocatable, target :: mf6swatp_gw_applied(:)      !! m3 actually added to the channel storage the last time
+      real(8), allocatable, target :: mf6swatp_gw_applied(:)      !! m3 actually added to (negative: removed from) the channel the last time
       real(8), allocatable, target :: mf6swatp_flood_depth(:)     !! m of water on the floodplain on the last day (0 = no flood); set in sd_channel_sediment3 with GWFLOW's own flood test
 
       contains
@@ -65,6 +71,7 @@
         allocate (mf6swatp_gw_to_channel(n_channels), source = 0.d0)
         allocate (mf6swatp_gw_applied(n_channels), source = 0.d0)
         allocate (mf6swatp_flood_depth(n_channels), source = 0.d0)
+        allocate (mf6swatp_leak_pending(n_channels), source = 0.d0)
       end if
 
       end subroutine mf6swatp_feedback_init
@@ -87,6 +94,9 @@
 !!    A removal cannot exceed what the channel holds (the same rule as
 !!    gwflow_channel_exch). The amount recorded in mf6swatp_gw_applied is the
 !!    change that really happened to the 32-bit storage, so it can be audited.
+!!
+!!    With mf6swatp_leak_in_routing a removal is not made here: it is stored
+!!    in mf6swatp_leak_pending and mf6swatp_take_leak makes it in ch_rtmusk.
 
       use hydrograph_module, only : ch_stor, tot_stor
 
@@ -100,6 +110,13 @@
       if (ich < 1 .or. ich > size(mf6swatp_gw_to_channel)) return
 
       wanted = mf6swatp_gw_to_channel(ich)
+      mf6swatp_leak_pending(ich) = 0.d0
+      if (wanted < 0.d0 .and. mf6swatp_leak_in_routing) then
+        mf6swatp_leak_pending(ich) = -wanted
+        mf6swatp_gw_applied(ich) = 0.d0            !! mf6swatp_take_leak counts what is really taken
+        mf6swatp_gw_to_channel(ich) = 0.d0
+        return
+      end if
       if (wanted < 0.d0) wanted = max(wanted, -dble(ch_stor(ich)%flo))
       before = ch_stor(ich)%flo
       ch_stor(ich)%flo = before + real(wanted)
@@ -108,6 +125,46 @@
       mf6swatp_gw_to_channel(ich) = 0.d0
 
       end subroutine mf6swatp_apply_gw_to_channel
+
+      subroutine mf6swatp_take_leak(ich, steps_left)
+
+!!    Called by ch_rtmusk in every routing step, after the step's inflow has
+!!    been added to tot_stor and before the outflow is computed. Takes an even
+!!    share of the pending removal (what one step cannot supply stays pending
+!!    for the next); never more than the channel holds at that moment. The water
+!!    leaves with its share of everything it carries. If the channel is emptied,
+!!    ch_stor and fp_stor are zeroed too, because ch_rtmusk then skips the step
+!!    and would otherwise keep yesterday's storage.
+
+      use hydrograph_module, only : ch_stor, fp_stor, tot_stor, hz, operator (*)
+
+      implicit none
+
+      integer, intent(in) :: ich
+      integer, intent(in) :: steps_left
+      real :: before, take
+
+      if (.not. mf6swatp_feedback_enabled .or. .not. mf6swatp_leak_in_routing) return
+      if (ich < 1 .or. ich > size(mf6swatp_leak_pending)) return
+      if (mf6swatp_leak_pending(ich) <= 0.d0) return
+      before = tot_stor(ich)%flo
+      if (before <= 0.) return
+
+      take = real(min(mf6swatp_leak_pending(ich) / dble(max(steps_left, 1)), dble(before)))
+      if (before - take < 1.e-6) then
+        take = before
+        ch_stor(ich) = hz
+        fp_stor(ich) = hz
+        tot_stor(ich) = hz
+      else
+        tot_stor(ich) = (1. - take / before) * tot_stor(ich)
+        tot_stor(ich)%flo = before - take          !! the water itself exactly (the product above adds rounding)
+      end if
+      take = before - tot_stor(ich)%flo           !! what really left the 32-bit number
+      mf6swatp_gw_applied(ich) = mf6swatp_gw_applied(ich) - dble(take)
+      mf6swatp_leak_pending(ich) = max(mf6swatp_leak_pending(ich) - dble(take), 0.d0)
+
+      end subroutine mf6swatp_take_leak
 
       subroutine mf6swatp_check_enabled()
 
