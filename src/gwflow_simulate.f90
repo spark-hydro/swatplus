@@ -10,6 +10,7 @@
       use sd_channel_module
       use time_module
       use soil_module
+      use mf6swatp_module, only : mf6swatp_route_gwflow
 
         implicit none
 
@@ -44,6 +45,7 @@
         real :: depth_wt_avg = 0.
         real :: temp_avg = 0.
         logical, save :: arrays_allocated = .false.
+        real, allocatable, save :: chst_before_gw(:)   !m3 |channel water before the pond and canal diversions
 
 
 
@@ -202,12 +204,22 @@
         gw_canl_div_info(i)%out_seep = 0.
       enddo
 
+      !MF6SWATp: remember the channel water, so that what the two routines below take can be counted and given to the routing
+      if(.not.allocated(chst_before_gw)) allocate(chst_before_gw(sp_ob%chandeg), source=0.)
+      do i=1,sp_ob%chandeg
+        chst_before_gw(i) = ch_stor(i)%flo
+      enddo
+
       !seepage from recharge ponds to groundwater -----------------------------
       call gwflow_pond
 
       !seepage from irrigation canals to groundwater --------------------------
       !(for canals associated with point source diversions)
       call gwflow_canal_div
+
+      do i=1,sp_ob%chandeg
+        call mf6swatp_route_gwflow(i, chst_before_gw(i))
+      enddo
 
       !3. sum sources/sinks for each grid cell ------------------------------------------------------------------------
       !m3 for water

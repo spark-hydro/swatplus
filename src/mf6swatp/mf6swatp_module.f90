@@ -50,6 +50,12 @@
       !! the day's inflow has been added to the channel, so it comes out of the water that passes through.
       logical :: mf6swatp_leak_in_routing = .false.
       real(8), allocatable :: mf6swatp_leak_pending(:)             !! m3 still to be removed from the channel today
+      !! GWFLOW's channel water in the routing (API switch CONTROL/GWFLOW_TO_ROUTING, false in every ordinary run). As
+      !! released, GWFLOW's channel routines change only ch_stor, which ch_rtmusk overwrites from tot_stor, so what they
+      !! add or take never reaches the river (swat-model/swatplus issue 360). With the switch on, every such change is
+      !! also made to tot_stor (mf6swatp_route_gwflow).
+      logical :: mf6swatp_gwflow_to_routing = .false.
+      real(8), allocatable, target :: mf6swatp_gwflow_total(:)     !! m3 GWFLOW's channel routines have added (negative: taken) since the start, delivered or not
       real(8), allocatable, target :: mf6swatp_gw_to_channel(:)   !! m3 requested, positive = into the channel
       real(8), allocatable, target :: mf6swatp_gw_applied(:)      !! m3 actually added to (negative: removed from) the channel the last time
       real(8), allocatable, target :: mf6swatp_flood_depth(:)     !! m of water on the floodplain on the last day (0 = no flood); set in sd_channel_sediment3 with GWFLOW's own flood test
@@ -72,6 +78,7 @@
         allocate (mf6swatp_gw_applied(n_channels), source = 0.d0)
         allocate (mf6swatp_flood_depth(n_channels), source = 0.d0)
         allocate (mf6swatp_leak_pending(n_channels), source = 0.d0)
+        allocate (mf6swatp_gwflow_total(n_channels), source = 0.d0)
       end if
 
       end subroutine mf6swatp_feedback_init
@@ -165,6 +172,29 @@
       mf6swatp_leak_pending(ich) = max(mf6swatp_leak_pending(ich) - dble(take), 0.d0)
 
       end subroutine mf6swatp_take_leak
+
+      subroutine mf6swatp_route_gwflow(ich, before)
+
+!!    The change GWFLOW made to the storage of channel `ich` (`before` = ch_stor%flo as it was before the GWFLOW call):
+!!    counted in mf6swatp_gwflow_total (library runs only) and, with the API switch on, given to the routing as well.
+!!    Water only, as GWFLOW's own change. An ordinary SWAT+ executable run is not touched.
+
+      use hydrograph_module, only : ch_stor, tot_stor
+
+      implicit none
+
+      integer, intent(in) :: ich
+      real, intent(in) :: before
+
+      if (allocated(mf6swatp_gwflow_total)) then
+        if (ich >= 1 .and. ich <= size(mf6swatp_gwflow_total)) then
+          mf6swatp_gwflow_total(ich) = mf6swatp_gwflow_total(ich) + (dble(ch_stor(ich)%flo) - dble(before))
+        end if
+      end if
+      if (.not. mf6swatp_gwflow_to_routing) return
+      tot_stor(ich)%flo = max(tot_stor(ich)%flo + (ch_stor(ich)%flo - before), 0.)
+
+      end subroutine mf6swatp_route_gwflow
 
       subroutine mf6swatp_check_enabled()
 

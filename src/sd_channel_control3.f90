@@ -15,7 +15,7 @@
       use ch_salt_module !rtb salt
       use ch_cs_module !rtb cs
       use gwflow_module, only: flood_freq !rtb gwflow
-      use mf6swatp_module, only : mf6swatp_apply_gw_to_channel   !! MF6SWATp feedback path
+      use mf6swatp_module, only : mf6swatp_apply_gw_to_channel, mf6swatp_route_gwflow   !! MF6SWATp feedback path
       use ch_pesticide_module               !!!  nbs added 7-20-23
       use channel_velocity_module
       use water_allocation_module
@@ -28,6 +28,7 @@
                   gwflow_channel_exch, gwflow_floodplain, gwflow_satexcess, gwflow_tile, rcurv_interp_flo, &
                   sd_channel_sediment3, wallo_control, cli_lapse
     
+      real :: chst_before_gw = 0.     !m3            |channel water before GWFLOW's channel routines
       integer :: isd_db = 0           !              |
       integer :: ipest = 0            !              |
       integer :: isalt = 0            !              |salt ion counter (rtb salt)
@@ -145,10 +146,12 @@
       
       !if gwflow is active, calulate aquifer interactions (ht1 is updated)
       if(bsn_cc%gwflow.eq.1) then
+        chst_before_gw = ch_stor(ich)%flo
         call gwflow_channel_exch(ich) !channel <--> groundwater
         call gwflow_canal(ich) !channel --> canal seepage
         call gwflow_tile(ich) !groundwater --> channel
         call gwflow_satexcess(ich) !groundwater --> channel
+        call mf6swatp_route_gwflow(ich, chst_before_gw)   !! MF6SWATp: into the routing (no-op unless the API turned it on)
       end if
 
       !! MF6SWATp: groundwater flow into / out of the channel, as computed by MF6 (no-op unless the API turned it on)

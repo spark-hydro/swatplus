@@ -11,7 +11,7 @@
       use utils
       use basin_module, only : bsn_cc
       use gwflow_module, only : flood_freq
-      use mf6swatp_module, only : mf6swatp_flood_depth
+      use mf6swatp_module, only : mf6swatp_flood_depth, mf6swatp_route_gwflow
       use channel_velocity_module
 
       implicit none
@@ -60,6 +60,7 @@
       real :: m_exhaust = 0.
       real :: dur_scale = 0.
       integer :: iord = 0
+      real :: chst_before_gw = 0.   !m3             |channel water before GWFLOW's floodplain exchange
 
       ich = isdch
       iob = sp_ob1%chandeg + jrch - 1
@@ -118,7 +119,9 @@
         !floodplain exchange with aquifer (gwflow)
         if(bsn_cc%gwflow.eq.1) then
           flood_freq(ich) = 1
+          chst_before_gw = ch_stor(ich)%flo
           call gwflow_floodplain(ich)
+          call mf6swatp_route_gwflow(ich, chst_before_gw)   !! MF6SWATp: into the routing (no-op unless the API turned it on)
         endif
           
         !! overbank volume is assumed = flood plain volume at peak rate (from the rating curve)

@@ -26,7 +26,8 @@
       use mf6swatp_module, only : mf6swatp_feedback_enabled, mf6swatp_feedback_init, &
                                   mf6swatp_gw_to_channel, mf6swatp_gw_applied, mf6swatp_transloss_off, &
                                   mf6swatp_flood_depth, mf6swatp_part, mf6swatp_part_all, mf6swatp_part_land, &
-                                  mf6swatp_part_routing, mf6swatp_leak_in_routing
+                                  mf6swatp_part_routing, mf6swatp_leak_in_routing, mf6swatp_gwflow_to_routing, &
+                                  mf6swatp_gwflow_total
 
       implicit none
 
@@ -85,6 +86,8 @@
       integer, parameter, private :: VAR_CH_WIDTH = 17    !! CHANNEL/WIDTH (double, m, read only): channel top width at bankfull (sd_ch%chw, after calibration.cal)
       integer, parameter, private :: VAR_CH_BKDEPTH = 18  !! CHANNEL/BANKFULL_DEPTH (double, m, read only): channel depth (sd_ch%chd, after calibration.cal)
       integer, parameter, private :: VAR_CH_BKPERIM = 19  !! CHANNEL/BANKFULL_PERIMETER (double, m, read only): wetted perimeter at bankfull on SWAT+'s rating curve (made at start-up, before calibration.cal)
+      integer, parameter, private :: VAR_FLAG_GWR = 20    !! CONTROL/GWFLOW_TO_ROUTING (integer, 1 value, settable): 1 = what GWFLOW's channel routines add to or take from a channel also reaches the routed water (as released it changes only ch_stor, which the routing overwrites)
+      integer, parameter, private :: VAR_CH_GWTOTAL = 21 !! CHANNEL/GWFLOW_TOTAL (double, m3, read only): what GWFLOW's channel routines have added to (negative: taken from) each channel since the start, whether the routing received it or not
 
       !! hru(j)%area_ha as a flat double-precision array: area_ha is a
       !! component of an array of derived types, so it has no flat memory of
@@ -98,7 +101,7 @@
       real(c_double), allocatable, target, save, private :: api_ch_outflow(:), api_ch_losses(:), api_ch_stored(:)
       real(c_double), allocatable, target, save, private :: api_ch_depth(:), api_ch_wetper(:), api_ch_tloss(:), api_ch_chstor(:)
       integer(c_int), target, save, private :: api_transloss_flag(1) = 0
-      integer(c_int), target, save, private :: api_depth_flag(1) = 0, api_leak_flag(1) = 0
+      integer(c_int), target, save, private :: api_depth_flag(1) = 0, api_leak_flag(1) = 0, api_gwr_flag(1) = 0
       real(c_double), allocatable, target, save, private :: api_ch_width(:), api_ch_bkdepth(:), api_ch_bkperim(:)
 
       contains
@@ -445,9 +448,9 @@
         select case (var_code(c_var_address))
         case (VAR_SEPBTM)
           call to_c_string("FLOAT", var_type, LEN_VAR_TYPE)
-        case (VAR_FLAG_TL, VAR_FLAG_DEPTH, VAR_FLAG_LEAK)
+        case (VAR_FLAG_TL, VAR_FLAG_DEPTH, VAR_FLAG_LEAK, VAR_FLAG_GWR)
           call to_c_string("INTEGER", var_type, LEN_VAR_TYPE)
-        case (VAR_AREA_HA, VAR_ETREM, VAR_GW_IN, VAR_GW_APPLIED, VAR_CH_OUTFLOW, VAR_CH_LOSSES, VAR_CH_STORED, VAR_CH_DEPTH, VAR_CH_WETPER, VAR_CH_TLOSS, VAR_CH_CHSTOR, VAR_CH_FLOOD, VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
+        case (VAR_CH_GWTOTAL, VAR_AREA_HA, VAR_ETREM, VAR_GW_IN, VAR_GW_APPLIED, VAR_CH_OUTFLOW, VAR_CH_LOSSES, VAR_CH_STORED, VAR_CH_DEPTH, VAR_CH_WETPER, VAR_CH_TLOSS, VAR_CH_CHSTOR, VAR_CH_FLOOD, VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
           call to_c_string("DOUBLE", var_type, LEN_VAR_TYPE)
         case default
           return
@@ -472,6 +475,8 @@
           var_shape(1) = size(mf6swatp_gw_to_channel)
         case (VAR_GW_APPLIED)
           var_shape(1) = size(mf6swatp_gw_applied)
+        case (VAR_CH_GWTOTAL)
+          var_shape(1) = size(mf6swatp_gwflow_total)
         case (VAR_CH_OUTFLOW)
           var_shape(1) = size(api_ch_outflow)
         case (VAR_CH_LOSSES)
@@ -488,7 +493,7 @@
           var_shape(1) = size(api_ch_chstor)
         case (VAR_CH_FLOOD)
           var_shape(1) = size(mf6swatp_flood_depth)
-        case (VAR_FLAG_TL, VAR_FLAG_DEPTH, VAR_FLAG_LEAK)
+        case (VAR_FLAG_TL, VAR_FLAG_DEPTH, VAR_FLAG_LEAK, VAR_FLAG_GWR)
           var_shape(1) = 1
         case (VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
           var_shape(1) = size(api_ch_width)
@@ -526,6 +531,12 @@
             return
           end if
           x = c_loc(mf6swatp_gw_applied(1))
+        case (VAR_CH_GWTOTAL)
+          if (size(mf6swatp_gwflow_total) == 0) then
+            call set_error("this model has no swat-deg (chandeg) channels")
+            return
+          end if
+          x = c_loc(mf6swatp_gwflow_total(1))
         case (VAR_CH_FLOOD)
           if (size(mf6swatp_flood_depth) == 0) then
             call set_error("this model has no swat-deg (chandeg) channels")
@@ -538,6 +549,8 @@
           x = c_loc(api_depth_flag(1))
         case (VAR_FLAG_LEAK)
           x = c_loc(api_leak_flag(1))
+        case (VAR_FLAG_GWR)
+          x = c_loc(api_gwr_flag(1))
         case (VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
           if (size(api_ch_width) == 0) then
             call set_error("this model has no swat-deg (chandeg) channels")
@@ -588,6 +601,10 @@
           call c_f_pointer(c_arr_ptr, ivalues, [1])
           api_leak_flag(1) = ivalues(1)
           mf6swatp_leak_in_routing = (ivalues(1) /= 0)
+        case (VAR_FLAG_GWR)
+          call c_f_pointer(c_arr_ptr, ivalues, [1])
+          api_gwr_flag(1) = ivalues(1)
+          mf6swatp_gwflow_to_routing = (ivalues(1) /= 0)
         case (VAR_GW_IN)
           if (size(mf6swatp_gw_to_channel) == 0) then
             call set_error("this model has no swat-deg (chandeg) channels")
@@ -596,7 +613,7 @@
           call c_f_pointer(c_arr_ptr, values, [size(mf6swatp_gw_to_channel)])
           mf6swatp_gw_to_channel = values
           mf6swatp_feedback_enabled = .true.
-        case (VAR_SEPBTM, VAR_AREA_HA, VAR_ETREM, VAR_GW_APPLIED, VAR_CH_OUTFLOW, VAR_CH_LOSSES, VAR_CH_STORED, VAR_CH_DEPTH, VAR_CH_WETPER, VAR_CH_TLOSS, VAR_CH_CHSTOR, VAR_CH_FLOOD, VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
+        case (VAR_CH_GWTOTAL, VAR_SEPBTM, VAR_AREA_HA, VAR_ETREM, VAR_GW_APPLIED, VAR_CH_OUTFLOW, VAR_CH_LOSSES, VAR_CH_STORED, VAR_CH_DEPTH, VAR_CH_WETPER, VAR_CH_TLOSS, VAR_CH_CHSTOR, VAR_CH_FLOOD, VAR_CH_WIDTH, VAR_CH_BKDEPTH, VAR_CH_BKPERIM)
           call set_error("this variable is read only; only CHANNEL/GW_FLOW_IN and the CONTROL switches can be set")
           return
         case default
@@ -661,6 +678,10 @@
           code = VAR_FLAG_DEPTH
         case ("CONTROL/LEAK_IN_ROUTING")
           code = VAR_FLAG_LEAK
+        case ("CHANNEL/GWFLOW_TOTAL")
+          code = VAR_CH_GWTOTAL
+        case ("CONTROL/GWFLOW_TO_ROUTING")
+          code = VAR_FLAG_GWR
         case ("CHANNEL/WIDTH")
           code = VAR_CH_WIDTH
         case ("CHANNEL/BANKFULL_DEPTH")
@@ -668,7 +689,7 @@
         case ("CHANNEL/BANKFULL_PERIMETER")
           code = VAR_CH_BKPERIM
         case default
-          call set_error("unknown variable '" // trim(name) // "'; available: HRU/SEPBTM, HRU/AREA_HA, HRU/ET_REMAINING, CHANNEL/GW_FLOW_IN, CHANNEL/GW_APPLIED, CHANNEL/OUTFLOW, CHANNEL/LOSSES, CHANNEL/STORED, CHANNEL/FLOW_DEPTH, CHANNEL/WETTED_PERIMETER, CHANNEL/TRANSMISSION_LOSS, CHANNEL/CH_STORED, CHANNEL/FLOOD_DEPTH, CHANNEL/WIDTH, CHANNEL/BANKFULL_DEPTH, CHANNEL/BANKFULL_PERIMETER, CONTROL/TRANSLOSS_OFF, CONTROL/DEPTH_FROM_FLOW, CONTROL/LEAK_IN_ROUTING")
+          call set_error("unknown variable '" // trim(name) // "'; available: HRU/SEPBTM, HRU/AREA_HA, HRU/ET_REMAINING, CHANNEL/GW_FLOW_IN, CHANNEL/GW_APPLIED, CHANNEL/GWFLOW_TOTAL, CHANNEL/OUTFLOW, CHANNEL/LOSSES, CHANNEL/STORED, CHANNEL/FLOW_DEPTH, CHANNEL/WETTED_PERIMETER, CHANNEL/TRANSMISSION_LOSS, CHANNEL/CH_STORED, CHANNEL/FLOOD_DEPTH, CHANNEL/WIDTH, CHANNEL/BANKFULL_DEPTH, CHANNEL/BANKFULL_PERIMETER, CONTROL/TRANSLOSS_OFF, CONTROL/DEPTH_FROM_FLOW, CONTROL/LEAK_IN_ROUTING, CONTROL/GWFLOW_TO_ROUTING")
         end select
       end function var_code
 
