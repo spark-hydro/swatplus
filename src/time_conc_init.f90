@@ -58,7 +58,7 @@
         ifld = hru(ihru)%dbs%field
         t_ov(ihru) = .0556 * (hru(ihru)%topo%slope_len *                    &
            hru(ihru)%luse%ovn) ** .6 / (hru(ihru)%topo%slope + .0001) ** .3
-        ch_slope = .5 * topo_db(ith)%slope
+        ch_slope = .5 * hru(ihru)%topo%slope
         ch_n = hru(ihru)%luse%ovn
         !! assume length to width (l/w) ratio of 2 --> A=l*w - A=l*l/2 - l=sqrt(A/2)
         !! assume channel begins at 1/2 of distance

@@ -65,6 +65,7 @@
       real :: celerity = 0.
       real :: msk1 = 0.    !units             |description 
       real :: msk2 = 0.    !units             |description 
+      real :: msk_sum = 0. !none              |sum of the two Muskingum storage weights
       real :: detmax = 0.  !units             |description 
       real :: xkm = 0.     !hr                |storage time constant for the reach
       real :: det = 0.     !hr                |time step
@@ -126,6 +127,8 @@
         end if   !! end of the parameters from the input files
 
         !! limits, applied to input and to calibrated values
+        if (sd_ch(i)%chw < .01) sd_ch(i)%chw = .01
+        if (sd_ch(i)%chd < .01) sd_ch(i)%chd = .01
         if (sd_ch(i)%chs < 1.e-9) sd_ch(i)%chs = .000001
         if (sd_ch(i)%chn < .01) sd_ch(i)%chn = .01
         if (sd_ch(i)%fps > sd_ch(i)%chs) sd_ch(i)%fps = sd_ch(i)%chs
@@ -167,8 +170,14 @@
         if (i_dep == 1) dep = 0.1 * sd_ch(i)%chd
         if (i_dep == 2) dep = sd_ch(i)%chd
         !! c^2=a^2+b^2 - a=dep; a/b=slope; b^2=a^2/slope^2
-        p = b + 2. * Sqrt(dep ** 2 * (1. + 1. / (sd_ch(i)%chss ** 2)))
-        a = b * dep + dep / sd_ch(i)%chss
+        if (sd_ch(i)%chss > 1.e-6) then
+          p = b + 2. * Sqrt(dep ** 2 * (1. + 1. / (sd_ch(i)%chss ** 2)))
+          a = b * dep + dep / sd_ch(i)%chss
+        else
+          !! no side slope: vertical walls
+          p = b + 2. * dep
+          a = b * dep
+        end if
         rh = a / p
         vel = Qman(1., rh, sd_ch(i)%chn, sd_ch(i)%chs)
         celerity = vel * 5. / 3.
@@ -182,8 +191,15 @@
       end do
         
       !! Compute storage time constant for reach (msk_co1 + msk_co2 = 1.)
-      msk1 = bsn_prm%msk_co1 / (bsn_prm%msk_co1 + bsn_prm%msk_co2)
-      msk2 = bsn_prm%msk_co2 / (bsn_prm%msk_co1 + bsn_prm%msk_co2)
+      msk_sum = bsn_prm%msk_co1 + bsn_prm%msk_co2
+      if (msk_sum > 1.e-6) then
+        msk1 = bsn_prm%msk_co1 / msk_sum
+        msk2 = bsn_prm%msk_co2 / msk_sum
+      else
+        !! both calibrated to zero: use the defaults, as for zeros in parameters.bsn
+        msk1 = .75
+        msk2 = .25
+      end if
       xkm = sd_ch(i)%stor_dis_bf * msk1 + sd_ch(i)%stor_dis_01bf * msk2
       
       !! Muskingum numerical stability -Jaehak Jeong, 2011
@@ -192,7 +208,7 @@
       sd_ch(i)%msk%substeps = 1
       
       !! Discretize time interval to meet the stability criterion 
-      if (det > detmax) then
+      if (detmax > 0. .and. det > detmax) then    !! detmax is zero when chl is zero
         sd_ch(i)%msk%substeps = Int(det / detmax) + 1
       end if
       if (bsn_cc%rte == 0 .and. time%step <= 1) then

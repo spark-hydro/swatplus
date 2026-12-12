@@ -37,8 +37,14 @@
         if (i_dep == 1) dep = 0.1 * sd_ch(i)%chd
         if (i_dep == 2) dep = sd_ch(i)%chd
         !! c^2=a^2+b^2 - a=dep; a/b=slope; b^2=a^2/slope^2
-        p = b + 2. * Sqrt(dep ** 2 * (1. + 1. / (sd_ch(i)%chss ** 2)))
-        a = b * dep + dep / sd_ch(i)%chss
+        if (sd_ch(i)%chss > 1.e-6) then
+          p = b + 2. * Sqrt(dep ** 2 * (1. + 1. / (sd_ch(i)%chss ** 2)))
+          a = b * dep + dep / sd_ch(i)%chss
+        else
+          !! no side slope: vertical walls
+          p = b + 2. * dep
+          a = b * dep
+        end if
         rh = a / p
         ch_rcurv(i)%elev(i_dep)%dep = dep
         ch_rcurv(i)%elev(i_dep)%wet_perim = p
